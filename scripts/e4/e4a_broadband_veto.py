@@ -44,6 +44,8 @@ import pandas as pd
 sys.path.insert(0, ".")
 from scripts.e2.e2e_slowpot import (load_xw_trials, load_bcic_trials,
                                     load_hs_trials_ses01)
+from scripts.e4.e4_loaders_extra import (load_shu_trials, load_physio_trials,
+                                         PHYSIO_BAD_SUBJECTS)
 from scripts.e2.e2a_spatial import group_kfold_indices
 
 OUT = "experiments/e4_step0_broadband"
@@ -62,6 +64,10 @@ LOADERS = {
     "xw":   dict(loader=load_xw_trials,   sr=500, subjects=list(range(1, 51))),
     "bcic": dict(loader=load_bcic_trials, sr=250, subjects=list(range(1, 10))),
     "hs":   dict(loader=load_hs_trials_250, sr=250, subjects=list(range(1, 15))),
+    "shu":  dict(loader=load_shu_trials,  sr=250, subjects=list(range(1, 26))),
+    "physio": dict(loader=load_physio_trials, sr=250,
+                   subjects=[s for s in range(1, 110)
+                             if s not in PHYSIO_BAD_SUBJECTS]),
 }
 
 

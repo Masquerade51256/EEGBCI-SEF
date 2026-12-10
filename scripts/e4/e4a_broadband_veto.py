@@ -42,14 +42,26 @@ import numpy as np
 import pandas as pd
 
 sys.path.insert(0, ".")
-from scripts.e2.e2e_slowpot import load_xw_trials, load_bcic_trials
+from scripts.e2.e2e_slowpot import (load_xw_trials, load_bcic_trials,
+                                    load_hs_trials_ses01)
 from scripts.e2.e2a_spatial import group_kfold_indices
 
 OUT = "experiments/e4_step0_broadband"
 
+
+def load_hs_trials_250(sid):
+    """HS 慢性期（ses-01 主口径，E2 同）：256 Hz → 250 Hz 有理重采样。
+    标签为左/右手（与 E2 的 HS 分析同口径；患侧对齐留待后续变体）。"""
+    from scipy.signal import resample_poly
+    X, y = load_hs_trials_ses01(sid)
+    X = resample_poly(X, 125, 128, axis=-1)     # 1024 -> 1000 采样点
+    return np.ascontiguousarray(X), y
+
+
 LOADERS = {
     "xw":   dict(loader=load_xw_trials,   sr=500, subjects=list(range(1, 51))),
     "bcic": dict(loader=load_bcic_trials, sr=250, subjects=list(range(1, 10))),
+    "hs":   dict(loader=load_hs_trials_250, sr=250, subjects=list(range(1, 15))),
 }
 
 

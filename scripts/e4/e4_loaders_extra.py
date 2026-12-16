@@ -17,7 +17,7 @@ import os
 import numpy as np
 
 SHU_DIR = "src/datasets/SHU"
-PHYSIO_DIR = "src/datasets/PhysioNetMI"
+PHYSIO_DIR = os.path.join("src/datasets/PhysioNetMI", "files")
 PHYSIO_BAD_SUBJECTS = {88, 89, 92, 100, 104}  # MOABB 已知注释异常名单
 PHYSIO_MI_RUNS = [4, 8, 12]                   # 想象左/右拳任务 runs
 

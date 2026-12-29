@@ -125,3 +125,44 @@ def load_bcic4_trials(sid):
     labels = np.concatenate(all_labels)
     assert set(np.unique(labels)) == {0, 1, 2, 3}
     return np.ascontiguousarray(data), labels.astype(int)
+
+
+def load_wang_trials(sid):
+    """Wang2026（24 名亚急性-慢性卒中）pre 阶段（4 run 合并）：
+    患手 MI（type=2，后 0–4 s）vs 其紧邻前静息（type=1，后 1–5 s），1:1 平衡 80 trial。
+    labels: 0 = rest, 1 = affected-hand MI。64 ch @250 Hz，1000 点，uV。"""
+    import scipy.io as sio
+
+    base = os.path.join("src/datasets/Wang2026", f"sub-{sid:02d}", "pre")
+    files = sorted(f for f in os.listdir(base) if f.endswith(".set"))
+    segs, labels = [], []
+    for fn in files:
+        m = sio.loadmat(os.path.join(base, fn), uint16_codec="latin1",
+                        squeeze_me=True, struct_as_record=False)
+        nbchan, sr = int(m["nbchan"]), int(m["srate"])
+        fdt_path = os.path.join(base, fn[:-4] + ".fdt")
+        raw = np.fromfile(fdt_path, dtype="<f4").reshape(nbchan, -1).T
+        # EEGLAB 存的是 [nbchan, pnts] 列主序，reshape(nbchan,-1).T 得到 (pnts, nbchan)
+        sig = raw.T                                  # (ch, T) uV
+        ev = np.atleast_1d(m["event"])
+        types = [int(getattr(e, "type")) for e in ev]
+        lats = [int(round(float(getattr(e, "latency")))) for e in ev]
+        for i, t in enumerate(types):
+            if t != 2:
+                continue
+            prev1 = [lats[j] for j in range(i - 1, -1, -1) if types[j] == 1]
+            if not prev1:
+                continue
+            r0 = prev1[0] + int(1 * sr)
+            m0 = lats[i]
+            rest = sig[:, r0:r0 + 1000]
+            mi = sig[:, m0:m0 + 1000]
+            if rest.shape[1] != 1000 or mi.shape[1] != 1000:
+                continue
+            segs.extend([rest, mi])
+            labels.extend([0, 1])
+    X = np.asarray(segs, dtype=np.float64)
+    y = np.asarray(labels, dtype=int)
+    if X.shape[1] != 64 and X.shape[2] == 64:
+        X = X.transpose(0, 2, 1)
+    return np.ascontiguousarray(X), y

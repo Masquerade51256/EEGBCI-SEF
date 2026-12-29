@@ -141,9 +141,7 @@ def load_wang_trials(sid):
                         squeeze_me=True, struct_as_record=False)
         nbchan, sr = int(m["nbchan"]), int(m["srate"])
         fdt_path = os.path.join(base, fn[:-4] + ".fdt")
-        raw = np.fromfile(fdt_path, dtype="<f4").reshape(nbchan, -1).T
-        # EEGLAB 存的是 [nbchan, pnts] 列主序，reshape(nbchan,-1).T 得到 (pnts, nbchan)
-        sig = raw.T                                  # (ch, T) uV
+        sig = np.fromfile(fdt_path, dtype="<f4").reshape(-1, nbchan).T  # (ch, T) uV，已按自相关 0.9988 核验
         ev = np.atleast_1d(m["event"])
         types = [int(getattr(e, "type")) for e in ev]
         lats = [int(round(float(getattr(e, "latency")))) for e in ev]

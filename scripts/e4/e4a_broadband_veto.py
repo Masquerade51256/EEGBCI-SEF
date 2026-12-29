@@ -44,7 +44,7 @@ import pandas as pd
 sys.path.insert(0, ".")
 from scripts.e2.e2e_slowpot import (load_xw_trials, load_bcic_trials,
                                     load_hs_trials_ses01)
-from scripts.e4.e4_loaders_extra import (load_shu_trials, load_physio_trials,
+from scripts.e4.e4_loaders_extra import (load_shu_trials, load_physio_trials, load_bcic4_trials,
                                          PHYSIO_BAD_SUBJECTS)
 from scripts.e2.e2a_spatial import group_kfold_indices
 
@@ -63,6 +63,7 @@ def load_hs_trials_250(sid):
 LOADERS = {
     "xw":   dict(loader=load_xw_trials,   sr=500, subjects=list(range(1, 51))),
     "bcic": dict(loader=load_bcic_trials, sr=250, subjects=list(range(1, 10))),
+    "bcic4": dict(loader=load_bcic4_trials, sr=250, subjects=list(range(1, 10))),
     "hs":   dict(loader=load_hs_trials_250, sr=250, subjects=list(range(1, 15))),
     "shu":  dict(loader=load_shu_trials,  sr=250, subjects=list(range(1, 26))),
     "physio": dict(loader=load_physio_trials, sr=250,
@@ -128,7 +129,7 @@ def run_arm(Xs, y, tidx, sid, seeds, arm, epochs=100, batch=None):
         for fi, (tr, te) in enumerate(group_kfold_indices(tidx, 5, seed + sid)):
             torch.manual_seed(seed)
             np.random.seed(seed)
-            model = EEGNet(num_classes=2, num_channels=Xs.shape[1],
+            model = EEGNet(num_classes=int(y.max()) + 1, num_channels=Xs.shape[1],
                            num_bands=1, input_length=Xs.shape[-1]).to(device)
             opt = torch.optim.Adam(model.parameters(), lr=1e-3)
             lossf = nn.CrossEntropyLoss()

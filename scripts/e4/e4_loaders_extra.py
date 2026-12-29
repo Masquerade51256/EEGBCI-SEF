@@ -92,3 +92,36 @@ def load_physio_trials(sid):
     X = resample_poly(X, 25, 16, axis=-1)        # 160 -> 250 Hz, 640->1000
     y = np.asarray(label_list, dtype=int)
     return np.ascontiguousarray(X), y
+
+
+def load_bcic4_trials(sid):
+    """BCIC-IV 2a 四分类（T+E 拼接，0–40 Hz，3 s epoch，labels 0..3 = L/R/F/B）。
+    与 e2e_slowpot.load_bcic_trials 同口径，仅不做二分类筛选。"""
+    import mne
+    import scipy.io as sio
+
+    data_dir = "src/datasets/BCICIV2a"
+    all_data, all_labels = [], []
+    for is_train in ("T", "E"):
+        gdf = os.path.join(data_dir, f"A{sid:02d}{is_train}.gdf")
+        matf = os.path.join(data_dir, f"A{sid:02d}{is_train}.mat")
+        raw = mne.io.read_raw_gdf(gdf, preload=True, verbose=False)
+        events, _ = mne.events_from_annotations(raw)
+        raw.load_data()
+        raw.filter(0., 40., fir_design="firwin", verbose=False)
+        raw.info["bads"] += ["EOG-left", "EOG-central", "EOG-right"]
+        picks = mne.pick_types(raw.info, meg=False, eeg=True, eog=False,
+                               stim=False, exclude="bads")
+        if is_train == "T":
+            event_id = ({"769": 7, "770": 8, "771": 9, "772": 10} if sid != 4
+                        else {"769": 5, "770": 6, "771": 7, "772": 8})
+        else:
+            event_id = {"783": 7}
+        epochs = mne.Epochs(raw, events, event_id, 0, 3, proj=True, picks=picks,
+                            baseline=None, preload=True, verbose=False)
+        all_data.append(epochs.get_data() * 1e6)
+        all_labels.append(sio.loadmat(matf)["classlabel"].reshape(-1) - 1)
+    data = np.concatenate(all_data, 0)
+    labels = np.concatenate(all_labels)
+    assert set(np.unique(labels)) == {0, 1, 2, 3}
+    return np.ascontiguousarray(data), labels.astype(int)

@@ -61,7 +61,7 @@ def make_twoband(X, sr):
     return np.ascontiguousarray(X2).astype(np.float32)
 
 
-def build_step2_model(arm, n_ch, T):
+def build_step2_model(arm, n_ch, T, n_classes=2):
     """主干复刻 models/EEGNet.py 的 broad 配置；按臂改输入分带与读出。"""
     import torch
     import torch.nn as nn
@@ -110,7 +110,7 @@ def build_step2_model(arm, n_ch, T):
             dummy = torch.zeros(1, 2 if two else 1, n_ch, T)
             with torch.no_grad():
                 feat, _ = self.features(dummy)
-            self.head = nn.Linear(feat.shape[1], 2)
+            self.head = nn.Linear(feat.shape[1], n_classes)
 
         def features(self, x):                    # x: (B, nband, ch, T)
             T_in = x.shape[-1]
@@ -152,7 +152,7 @@ def run_arm(Xs, y, sid, seeds, arm, out_dir):
         for fi, (tr, te) in enumerate(group_kfold_indices(tidx, 5, seed + sid)):
             torch.manual_seed(seed)
             np.random.seed(seed)
-            model = build_step2_model(arm, Xs.shape[2], Xs.shape[-1]).to(device)
+            model = build_step2_model(arm, Xs.shape[2], Xs.shape[-1], n_classes=int(y.max()) + 1).to(device)
             opt = torch.optim.Adam(model.parameters(), lr=1e-3)
             lossf = nn.CrossEntropyLoss()
             loader = DataLoader(TensorDataset(torch.from_numpy(Xs[tr]),

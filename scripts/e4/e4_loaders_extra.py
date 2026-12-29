@@ -164,3 +164,12 @@ def load_wang_trials(sid):
     if X.shape[1] != 64 and X.shape[2] == 64:
         X = X.transpose(0, 2, 1)
     return np.ascontiguousarray(X), y
+
+
+def load_hefmi_trials(sid):
+    """HEFMI-ICH 脑出血卒中患者（NEMAR nm000347 v1.0.5 修正版 sub-18..37 → sid 1..20）。
+    本地从 BDF 切 0–4s epoch，256→250Hz resample_poly(125,128)，
+    labels 0=left_hand, 1=right_hand；20 人均左右严格平衡。"""
+    f = os.path.join("src/datasets/HEFMI_ICH/epoched", f"patient_{sid:02d}.npz")
+    d = np.load(f)
+    return d["X"].astype(np.float64), d["y"].astype(int)

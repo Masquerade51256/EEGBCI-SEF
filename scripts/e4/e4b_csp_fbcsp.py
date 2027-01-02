@@ -43,7 +43,7 @@ def run_csp_fold(Xw, y_all, tr, te, bands):
     for lo, hi in bands:
         Xf = bandpass_np(Xw, lo, hi, 250.0)
         n_csp = 6 if len(bands) == 1 else 4
-        csp = CSP(n_components=n_csp, log=True, norm_trace=False)
+        csp = CSP(n_components=n_csp, reg="ledoit_wolf", log=True, norm_trace=False)
         Ztr = csp.fit_transform(Xf[tr], y_all[tr])
         Zte = csp.transform(Xf[te])
         feats_tr.append(Ztr)

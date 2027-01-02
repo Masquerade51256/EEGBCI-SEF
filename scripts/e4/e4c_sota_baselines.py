@@ -77,53 +77,71 @@ def to_tensor_input(name, X_broad):
     return X_broad.astype(np.float32)
 
 
-def fit_subject(dataset, sid, X, y, sr, name, epochs=100):
+def _train_one_fold(name, X_in, y, tr, te, seed, fi, n_classes, epochs):
+    import torch.nn as nn
     from torch.utils.data import DataLoader, TensorDataset
     spec = MODEL_SPECS[name]
     device = "cuda" if torch.cuda.is_available() else "cpu"
-    T = 1000
+    lossf = nn.NLLLoss() if spec["loss"] == "nll" else nn.CrossEntropyLoss()
+    torch.manual_seed(seed + fi)
+    np.random.seed(seed + fi)
+    model = build_model(name, X_in.shape[2] if name != "FBCNet" else X_in.shape[2], n_classes).to(device)
+    opt = torch.optim.Adam(model.parameters(), lr=spec["lr"],
+                           betas=spec["betas"], weight_decay=spec["wd"])
+    sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=epochs)
+    batch = max(8, spec["batch"])
+    for _ in range(epochs):
+        model.train()
+        tds = TensorDataset(torch.from_numpy(X_in[tr]),
+                            torch.from_numpy(y[tr]).long())
+        loader = DataLoader(tds, batch_size=batch, shuffle=True, num_workers=0)
+        for xb, yb in loader:
+            xb, yb = xb.to(device), yb.to(device)
+            opt.zero_grad()
+            loss = lossf(model(xb), yb)
+            loss.backward()
+            opt.step()
+        sched.step()
+    model.eval()
+    preds = []
+    with torch.no_grad():
+        for s in range(0, len(te), 128):
+            xb = torch.from_numpy(X_in[te[s:s + 128]]).to(device)
+            preds.append(model(xb).argmax(1).cpu().numpy())
+    acc = float((np.concatenate(preds) == y[te]).mean())
+    del model, opt, sched
+    return acc
+
+
+def fit_subject(dataset, sid, X, y, sr, name, epochs=100):
+    import time
+    spec = MODEL_SPECS[name]
+    T = (int(X.shape[-1]) // 4) * 4
     if name == "FBCNet":
         Xf = np.stack([bandpass_np(X[:, :, :T].astype(np.float64), lo, hi, sr)
                        for (lo, hi) in FB9], axis=-1)
         X_in = np.ascontiguousarray(Xf[:, None, :, :, :], dtype=np.float32)
     else:
         Xb, _ = make_broad(X, sr)
-        X_in = np.ascontiguousarray(Xb, dtype=np.float32)   # (n, ch, 1000)
+        X_in = np.ascontiguousarray(Xb, dtype=np.float32)
     n_classes = int(y.max()) + 1
     tidx = np.arange(len(y))
-    lossf = nn.NLLLoss() if spec["loss"] == "nll" else nn.CrossEntropyLoss()
     rows = []
     for seed in SEEDS:
         for fi, (tr, te) in enumerate(group_kfold_indices(tidx, 5, seed + sid)):
-            torch.manual_seed(seed + fi)
-            np.random.seed(seed + fi)
-            model = build_model(name, X.shape[1], n_classes).to(device)
-            opt = torch.optim.Adam(model.parameters(), lr=spec["lr"],
-                                   betas=spec["betas"], weight_decay=spec["wd"])
-            sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=epochs)
-            tds = TensorDataset(torch.from_numpy(X_in[tr]),
-                                torch.from_numpy(y[tr]).long())
-            loader = DataLoader(tds, batch_size=min(spec["batch"], len(tr)),
-                                shuffle=True, num_workers=0)
-            for _ in range(epochs):
-                model.train()
-                for xb, yb in loader:
-                    xb, yb = xb.to(device), yb.to(device)
-                    opt.zero_grad()
-                    loss = lossf(model(xb), yb)
-                    loss.backward()
-                    opt.step()
-                sched.step()
-            model.eval()
-            with torch.no_grad():
-                preds = []
-                for s in range(0, len(te), 128):
-                    xb = torch.from_numpy(X_in[te[s:s + 128]]).to(device)
-                    preds.append(model(xb).argmax(1).cpu().numpy())
-                pred = np.concatenate(preds)
-                acc = float((pred == y[te]).mean())
+            acc = None
+            for attempt in range(6):
+                try:
+                    torch.cuda.empty_cache()
+                    acc = _train_one_fold(name, X_in, y, tr, te, seed, fi, n_classes, epochs)
+                    break
+                except torch.cuda.OutOfMemoryError:
+                    torch.cuda.empty_cache()
+                    print(f"  OOM retry {attempt+1} {dataset} {name} s{sid} f{fi}", flush=True)
+                    time.sleep(60 * (attempt + 1))
+            if acc is None:
+                raise RuntimeError(f"persistent OOM on {dataset} {name} s{sid}")
             rows.append((sid, seed, fi, acc))
-            del model
     torch.cuda.empty_cache()
     return rows
 
@@ -144,13 +162,16 @@ def main():
         os.makedirs(out_dir, exist_ok=True)
         for name in models:
             out_csv = os.path.join(out_dir, f"{name}_fold_results.csv")
-            done = set()
+            done_subj = set()
             if os.path.exists(out_csv):
-                done = set(zip(pd.read_csv(out_csv).subject, pd.read_csv(out_csv).seed))
+                prev = pd.read_csv(out_csv)
+                ok_sids = set(prev.groupby("subject")["seed"].nunique().loc[lambda x: x >= len(SEEDS)].index)
+            else:
+                prev = None
             t0 = time.time()
             all_rows = []
             for sid in subjects:
-                if all((sid, s) in done for s in SEEDS):
+                if sid in done_subj:
                     continue
                 try:
                     X, y = dspec["loader"](sid)
@@ -159,8 +180,13 @@ def main():
                     continue
                 rs = fit_subject(ds, sid, X, y, dspec["sr"], name, args.epochs)
                 df_new = pd.DataFrame(rs, columns=["subject", "seed", "fold", "acc"])
-                df_new.to_csv(out_csv, mode="a", header=not os.path.exists(out_csv), index=False)
-                all_rows.extend(rs)
+                if prev is not None and len(prev):
+                    prev = pd.concat([prev, df_new], ignore_index=True)
+                    prev = prev.drop_duplicates(["subject", "seed", "fold"], keep="last")
+                    prev.to_csv(out_csv, index=False)
+                else:
+                    df_new.to_csv(out_csv, index=False)
+                    prev = df_new
             full = pd.read_csv(out_csv) if os.path.exists(out_csv) else pd.DataFrame()
             m = full.groupby("subject")["acc"].mean().mean() * 100 if len(full) else 0
             print(f"===== {ds}/{name} 完成: {m:.2f}% ({time.time()-t0:.0f}s) =====", flush=True)

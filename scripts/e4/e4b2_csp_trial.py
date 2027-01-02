@@ -37,6 +37,9 @@ def main():
         subjects = dspec["subjects"] if args.subjects is None else [int(s) for s in args.subjects.split(",")]
         out_dir = os.path.join(OUT, ds)
         os.makedirs(out_dir, exist_ok=True)
+        if os.path.exists(os.path.join(out_dir, "fbcsp_fold_results.csv")):
+            print(f"[{ds}] skip (already done)", flush=True)
+            continue
         rows = {"csp": [], "fbcsp": []}
         t0 = time.time()
         for sid in subjects:
@@ -51,7 +54,7 @@ def main():
                     # 单带 8–30 Hz 直接传已滤波信号
                     from mne.decoding import CSP
                     from sklearn.discriminant_analysis import LinearDiscriminantAnalysis
-                    csp = CSP(n_components=6, log=True, norm_trace=False)
+                    csp = CSP(n_components=6, reg="ledoit_wolf", log=True, norm_trace=False)
                     lda = LinearDiscriminantAnalysis()
                     Ztr = csp.fit_transform(Xb[tr], y_all[tr])
                     Zte = csp.transform(Xb[te])
